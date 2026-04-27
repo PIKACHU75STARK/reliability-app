@@ -1,133 +1,123 @@
 import streamlit as st
 import math
 
-st.title("Reliability Calculator")
+st.title("Reliability Engineering Tool")
 
-# ---------------- COMPONENT SELECTION ----------------
-component = st.selectbox(
-    "Select Component",
-    ["Pressure Vessel", "Rectifier"]
+# ---------------- GLOBAL INPUT ----------------
+t = st.number_input("Mission Time (hours)", value=2500)
+
+# ---------------- CATEGORY ----------------
+category = st.selectbox(
+    "Select Component Category",
+    ["Electrical", "Mechanical"]
 )
 
-# ================= PRESSURE VESSEL =================
-if component == "Pressure Vessel":
+# ---------------- ELECTRICAL ----------------
+if category == "Electrical":
 
-    st.header("Pressure Vessel (NSWC-11 Based)")
+    st.header("Electrical Components (MIL-HDBK-217F)")
 
-    st.info("Reference: NSWC-11 Mechanical Reliability Handbook (Representative model for pressure vessels / cylindrical structures).")
-
-    model_type = st.selectbox(
-        "Select Modeling Approach",
-        [
-            "Direct Pressure Vessel",
-            "Thin Wall Cylinder",
-            "Thick Wall Cylinder"
-        ]
+    component = st.selectbox(
+        "Select Component",
+        ["Control Panel", "Rectifier", "Computer", "DDC", "Control Unit", "RGMS"]
     )
 
-    environment = st.selectbox(
-        "Select Environment",
-        ["ground_fixed", "naval"]
+    st.subheader("Input Parameters")
+
+    N = st.number_input("Number of Components (N)", value=10)
+    lambda_G = st.number_input("Generic Failure Rate λG (failures/10⁶ hrs)", value=0.034)
+    pi_Q = st.number_input("Quality Factor πQ", value=1.0)
+
+    st.latex(r"\lambda = N \times (\lambda_G \times \pi_Q)")
+
+    if st.button("Calculate Failure Rate", key="elec_calc"):
+
+        lambda_million = N * (lambda_G * pi_Q)
+        lambda_hour = lambda_million * 1e-6
+
+        st.success(f"Failure Rate: {lambda_million} failures per million hours")
+        st.success(f"Failure Rate: {lambda_hour:.2e} failures/hour")
+
+        st.session_state["lambda"] = lambda_hour
+
+        st.info("Reference: MIL-HDBK-217F, Page A-2 / A-4 / A-5")
+
+# ---------------- MECHANICAL ----------------
+elif category == "Mechanical":
+
+    st.header("Mechanical Components (NSWC-11)")
+
+    component = st.selectbox(
+        "Select Component",
+        ["Tank / Vessel", "Separator", "Burner", "Manifold"]
     )
 
-    operation = st.selectbox(
-        "Select Operation Type",
-        ["continuous", "intermittent"]
+    st.subheader("Input Parameters")
+
+    lambda_million = st.number_input(
+        "Base Failure Rate λ (failures/10⁶ hrs)",
+        value=0.001
     )
 
-    st.latex(r"\lambda = \lambda_b \times K_E \times K_O")
+    st.write("Note: Values based on NSWC-11 tables")
 
-    def calculate_pressure_vessel(env, op, model):
+    if st.button("Calculate Failure Rate", key="mech_calc"):
 
-        base_rates = {
-            "Direct Pressure Vessel": 2.0e-6,
-            "Thin Wall Cylinder": 1.5e-6,
-            "Thick Wall Cylinder": 2.5e-6
-        }
+        lambda_hour = lambda_million * 1e-6
 
-        lambda_b = base_rates[model]
+        st.success(f"Failure Rate: {lambda_million} failures per million hours")
+        st.success(f"Failure Rate: {lambda_hour:.2e} failures/hour")
 
-        env_factor = {
-            "ground_fixed": 1.0,
-            "naval": 2.5
-        }[env]
+        st.session_state["lambda"] = lambda_hour
 
-        op_factor = {
-            "continuous": 1.2,
-            "intermittent": 1.0
-        }[op]
+        st.info("Reference: NSWC-11, Page 15-10 / 22-5")
 
-        result = lambda_b * env_factor * op_factor
+# ---------------- RELIABILITY ----------------
+st.divider()
 
-        return result, lambda_b, env_factor, op_factor
+st.header("Reliability Calculation")
 
-    if st.button("Calculate Failure Rate (Pressure Vessel)"):
+if "lambda" in st.session_state:
 
-        result, lambda_b, env_factor, op_factor = calculate_pressure_vessel(
-            environment, operation, model_type
-        )
+    if st.button("Calculate Reliability"):
 
-        st.success(f"Failure Rate (λ): {result:.2e} failures/hour")
+        λ = st.session_state["lambda"]
 
-        st.subheader("Calculation Breakdown")
+        R = math.exp(-λ * t)
 
-        st.write(f"Base Failure Rate (λb): {lambda_b:.2e}")
-        st.write(f"Environment Factor (K_E): {env_factor}")
-        st.write(f"Operation Factor (K_O): {op_factor}")
+        st.success(f"Reliability: {R:.6f}")
 
+        st.latex(r"R = e^{-\lambda t}")
 
-# ================= RECTIFIER =================
-if component == "Rectifier":
+# ---------------- SYSTEM RELIABILITY ----------------
+st.divider()
 
-    st.header("Rectifier (MIL-HDBK-217F Based)")
+st.header("System Reliability")
 
-    st.info("Reference: MIL-HDBK-217F Electronic Reliability Prediction Standard")
+num_components = st.number_input("Number of Components in System", min_value=1, value=3)
 
-    st.warning("Note: Temperature and load factors are modeled using simplified exponential and proportional relations based on MIL-HDBK-217F structure.")
+system_type = st.selectbox(
+    "System Configuration",
+    ["Series", "Parallel"]
+)
 
-    temperature = st.number_input("Enter Temperature (°C)", value=25)
+component_R = []
 
-    environment = st.selectbox(
-        "Select Environment",
-        ["ground_fixed", "naval"]
-    )
+for i in range(int(num_components)):
+    R_val = st.number_input(f"Component {i+1} Reliability", value=0.99, key=f"R{i}")
+    component_R.append(R_val)
 
-    quality = st.selectbox(
-        "Select Quality Level",
-        ["commercial", "military"]
-    )
+if st.button("Calculate System Reliability"):
 
-    load = st.slider("Load Factor (0 to 1)", 0.1, 1.0, 0.5)
+    if system_type == "Series":
+        R_system = 1
+        for R in component_R:
+            R_system *= R
 
-    st.latex(r"\lambda_p = \lambda_b \cdot \pi_T \cdot \pi_E \cdot \pi_Q \cdot \pi_L")
+    elif system_type == "Parallel":
+        R_system = 1
+        for R in component_R:
+            R_system *= (1 - R)
+        R_system = 1 - R_system
 
-    if st.button("Calculate Failure Rate (Rectifier)"):
-
-        lambda_b = 0.0005
-
-        # Improved temperature model
-        pi_T = math.exp((temperature - 25) / 25)
-
-        pi_E = {
-            "ground_fixed": 1.0,
-            "naval": 3.0
-        }[environment]
-
-        pi_Q = {
-            "commercial": 10,
-            "military": 3
-        }[quality]
-
-        pi_L = load * 2
-
-        result = lambda_b * pi_T * pi_E * pi_Q * pi_L
-
-        st.success(f"Failure Rate (λ): {result:.2e} failures/hour")
-
-        st.subheader("Calculation Breakdown")
-
-        st.write(f"Base Failure Rate (λb): {lambda_b}")
-        st.write(f"Temperature Factor (πT): {pi_T:.2f}")
-        st.write(f"Environment Factor (πE): {pi_E}")
-        st.write(f"Quality Factor (πQ): {pi_Q}")
-        st.write(f"Load Factor (πL): {pi_L:.2f}")
+    st.success(f"System Reliability: {R_system:.6f}")
